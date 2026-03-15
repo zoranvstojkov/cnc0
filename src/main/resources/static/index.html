@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CNC Controller</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #1a1a2e; color: #e0e0e0; height: 100vh; display: flex; flex-direction: column; }
+  header { background: #16213e; padding: 12px 20px; font-size: 1.3em; font-weight: bold; border-bottom: 2px solid #0f3460; display: flex; justify-content: space-between; align-items: center; }
+  .btn-restart { background: #6c757d; color: #fff; border: none; border-radius: 4px; padding: 6px 14px; font-size: 0.7em; cursor: pointer; }
+  .btn-restart:hover { background: #7d868e; }
+
+  /* Tabs */
+  .tab-bar { display: flex; background: #16213e; border-bottom: 2px solid #0f3460; }
+  .tab-btn { padding: 10px 24px; cursor: pointer; border: none; background: none; color: #8899aa;
+             font-size: 0.95em; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; transition: all 0.15s; }
+  .tab-btn:hover { color: #e0e0e0; }
+  .tab-btn.active { color: #e94560; border-bottom: 2px solid #e94560; }
+  .tab-content { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+  .tab-content.active { display: flex; }
+
+  /* Config tab */
+  .main { display: flex; flex: 1; overflow: hidden; }
+  .panel { flex: 1; padding: 15px; display: flex; flex-direction: column; }
+  .panel + .panel { border-left: 1px solid #0f3460; }
+  .panel h2 { font-size: 0.95em; text-transform: uppercase; letter-spacing: 1px; color: #8899aa; margin-bottom: 10px; }
+  .list { flex: 1; overflow-y: auto; }
+  .list-item { padding: 10px 14px; cursor: pointer; border-radius: 6px; margin-bottom: 4px; transition: background 0.15s; }
+  .list-item:hover { background: #16213e; }
+  .list-item.selected { background: #0f3460; color: #e94560; font-weight: bold; }
+  .details { background: #16213e; border-top: 2px solid #0f3460; display: flex; }
+  .detail-box { flex: 1; padding: 15px; }
+  .detail-box + .detail-box { border-left: 1px solid #0f3460; }
+  .detail-box h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px; color: #8899aa; margin-bottom: 8px; }
+  .detail-box ul { list-style: none; padding: 0; }
+  .detail-box li { padding: 4px 0; font-family: monospace; font-size: 0.95em; }
+  .detail-box li span { color: #888; }
+  .empty { color: #555; font-style: italic; padding: 10px; }
+
+  /* Run tab */
+  .run-layout { display: flex; flex: 1; overflow: hidden; }
+  .run-sidebar { width: 280px; padding: 15px; border-right: 1px solid #0f3460; overflow-y: auto; }
+  .run-sidebar h2 { font-size: 0.95em; text-transform: uppercase; letter-spacing: 1px; color: #8899aa; margin-bottom: 10px; }
+  .run-sidebar select { width: 100%; padding: 8px; margin-bottom: 15px; background: #0f3460; color: #e0e0e0; border: 1px solid #1a3a6e; border-radius: 4px; font-size: 0.95em; }
+  .run-main { flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 20px; }
+
+  .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn { padding: 10px 22px; border: none; border-radius: 6px; font-size: 0.95em; font-weight: bold; cursor: pointer; transition: all 0.15s; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-start { background: #28a745; color: #fff; }
+  .btn-start:hover:not(:disabled) { background: #2fc750; }
+  .btn-pause { background: #ffc107; color: #1a1a2e; }
+  .btn-pause:hover:not(:disabled) { background: #ffd43b; }
+  .btn-resume { background: #17a2b8; color: #fff; }
+  .btn-resume:hover:not(:disabled) { background: #1fc8e3; }
+  .btn-stop { background: #dc3545; color: #fff; }
+  .btn-stop:hover:not(:disabled) { background: #e8606d; }
+
+  .status-card { background: #16213e; border-radius: 8px; padding: 20px; }
+  .status-card h3 { font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px; color: #8899aa; margin-bottom: 12px; }
+  .status-row { display: flex; justify-content: space-between; padding: 6px 0; font-family: monospace; }
+  .status-label { color: #8899aa; }
+  .status-value { color: #e0e0e0; font-weight: bold; }
+  .state-IDLE { color: #8899aa; }
+  .state-RUNNING { color: #28a745; }
+  .state-PAUSED { color: #ffc107; }
+  .state-FINISHED { color: #17a2b8; }
+  .state-STOPPED { color: #dc3545; }
+
+  .progress-bar { background: #0f3460; border-radius: 4px; height: 8px; margin-top: 10px; overflow: hidden; }
+  .progress-fill { background: #e94560; height: 100%; transition: width 0.2s; }
+
+  .positions-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .pos-card { background: #0f3460; border-radius: 8px; padding: 15px; text-align: center; }
+  .pos-card .axis-name { font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px; color: #8899aa; margin-bottom: 6px; }
+  .pos-card .axis-value { font-size: 1.8em; font-family: monospace; font-weight: bold; color: #e94560; }
+
+  /* Mobile responsive */
+  @media (max-width: 600px) {
+    header { padding: 10px 15px; font-size: 1.1em; }
+
+    .tab-bar { justify-content: stretch; }
+    .tab-btn { flex: 1; padding: 12px 10px; font-size: 0.85em; text-align: center; }
+
+    /* Config tab: stack panels vertically */
+    .main { flex-direction: column; overflow-y: auto; }
+    .panel + .panel { border-left: none; border-top: 1px solid #0f3460; }
+    .panel { min-height: 120px; }
+
+    .details { flex-direction: column; }
+    .detail-box + .detail-box { border-left: none; border-top: 1px solid #0f3460; }
+
+    .list-item { padding: 12px 14px; font-size: 1em; }
+
+    /* Run tab: stack sidebar on top */
+    .run-layout { flex-direction: column; overflow-y: auto; }
+    .run-sidebar { width: 100%; border-right: none; border-bottom: 1px solid #0f3460; padding: 12px; }
+    .run-sidebar h2 { margin-bottom: 6px; }
+    .run-sidebar select { padding: 10px; font-size: 1em; margin-bottom: 10px; }
+
+    .btn-group { flex-direction: row !important; margin-top: 12px !important; }
+    .btn { flex: 1; padding: 12px 8px; font-size: 0.9em; text-align: center; }
+
+    .run-main { padding: 12px; gap: 12px; }
+    .status-card { padding: 14px; }
+    .status-row { font-size: 0.9em; }
+
+    .positions-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .pos-card { padding: 10px; }
+    .pos-card .axis-value { font-size: 1.4em; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span>CNC Controller v0.1</span>
+  <button class="btn-restart" onclick="doRestart()">Restart</button>
+</header>
+<div class="tab-bar">
+  <button class="tab-btn active" onclick="switchTab('config')">Configuration</button>
+  <button class="tab-btn" onclick="switchTab('run')">Run</button>
+</div>
+
+<!-- Configuration Tab -->
+<div id="tab-config" class="tab-content active">
+  <div class="main">
+    <div class="panel">
+      <h2>Configurations</h2>
+      <div class="list" id="config-list"></div>
+    </div>
+    <div class="panel">
+      <h2>Workflows</h2>
+      <div class="list" id="workflow-list"></div>
+    </div>
+  </div>
+  <div class="details">
+    <div class="detail-box">
+      <h3>Configuration Details</h3>
+      <div id="config-detail"><p class="empty">Select a configuration</p></div>
+    </div>
+    <div class="detail-box">
+      <h3>Workflow Details</h3>
+      <div id="workflow-detail"><p class="empty">Select a workflow</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- Run Tab -->
+<div id="tab-run" class="tab-content">
+  <div class="run-layout">
+    <div class="run-sidebar">
+      <h2>Configuration</h2>
+      <select id="run-config"></select>
+      <h2>Workflow</h2>
+      <select id="run-workflow"></select>
+      <div class="btn-group" style="margin-top: 20px; flex-direction: column;">
+        <button class="btn btn-start" id="btn-start" onclick="doStart()">Start</button>
+        <button class="btn btn-pause" id="btn-pause" onclick="doPause()" disabled>Pause</button>
+        <button class="btn btn-resume" id="btn-resume" onclick="doResume()" disabled>Resume</button>
+        <button class="btn btn-stop" id="btn-stop" onclick="doStop()" disabled>Stop</button>
+      </div>
+    </div>
+    <div class="run-main">
+      <div class="status-card">
+        <h3>Execution Status</h3>
+        <div class="status-row">
+          <span class="status-label">State</span>
+          <span class="status-value" id="run-state">IDLE</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Configuration</span>
+          <span class="status-value" id="run-config-name">-</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Workflow</span>
+          <span class="status-value" id="run-workflow-name">-</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Current Step</span>
+          <span class="status-value" id="run-step">-</span>
+        </div>
+        <div class="status-row">
+          <span class="status-label">Progress</span>
+          <span class="status-value" id="run-progress">0 / 0</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="run-progress-bar" style="width:0%"></div></div>
+      </div>
+      <div class="status-card">
+        <h3>Axis Positions</h3>
+        <div class="positions-grid" id="run-positions">
+          <p class="empty">No active run</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let configurations = [];
+let workflows = [];
+let selectedConfigIndex = null;
+let selectedWorkflowIndex = null;
+let pollTimer = null;
+
+async function load() {
+  const [configRes, workflowRes] = await Promise.all([
+    fetch('/api/configurations'),
+    fetch('/api/workflows')
+  ]);
+  configurations = await configRes.json();
+  workflows = await workflowRes.json();
+  renderConfigTab();
+  renderRunSelectors();
+}
+
+/* ---- Tab switching ---- */
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.tab-btn[onclick="switchTab('${name}')"]`).classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+  if (name === 'run') startPolling();
+  else stopPolling();
+}
+
+/* ---- Config tab ---- */
+function renderConfigTab() {
+  document.getElementById('config-list').innerHTML = configurations.map((c, i) =>
+    `<div class="list-item" data-index="${i}" onclick="selectConfig(${i})">${c.name}</div>`
+  ).join('');
+  document.getElementById('workflow-list').innerHTML = workflows.map((w, i) =>
+    `<div class="list-item" data-index="${i}" onclick="selectWorkflow(${i})">${w.name}</div>`
+  ).join('');
+}
+
+function selectConfig(index) {
+  selectedConfigIndex = index;
+  document.querySelectorAll('#config-list .list-item').forEach((el, i) =>
+    el.classList.toggle('selected', i === index));
+  const c = configurations[index];
+  document.getElementById('config-detail').innerHTML =
+    `<p><strong>${c.name}</strong> (id: ${c.id})</p>
+     <ul>${c.axes.map(a => `<li>&#x2022; ${a.name} <span>(id: ${a.id})</span></li>`).join('')}</ul>`;
+}
+
+function selectWorkflow(index) {
+  selectedWorkflowIndex = index;
+  document.querySelectorAll('#workflow-list .list-item').forEach((el, i) =>
+    el.classList.toggle('selected', i === index));
+  const w = workflows[index];
+  document.getElementById('workflow-detail').innerHTML =
+    `<p><strong>${w.name}</strong> (id: ${w.id})</p>
+     <ul>${w.steps.map(s => `<li>&#x2022; ${s.name} <span>[${s.axis} / ${s.function}]</span></li>`).join('')}</ul>`;
+}
+
+/* ---- Run tab ---- */
+function renderRunSelectors() {
+  document.getElementById('run-config').innerHTML =
+    configurations.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  document.getElementById('run-workflow').innerHTML =
+    workflows.map(w => `<option value="${w.id}">${w.name}</option>`).join('');
+}
+
+async function doStart() {
+  const configId = document.getElementById('run-config').value;
+  const workflowId = document.getElementById('run-workflow').value;
+  await fetch(`/api/run/start?configId=${configId}&workflowId=${workflowId}`);
+  startPolling();
+}
+
+async function doPause() { await fetch('/api/run/pause'); }
+async function doResume() { await fetch('/api/run/resume'); }
+async function doStop() { await fetch('/api/run/stop'); }
+
+async function doRestart() {
+  if (!confirm('Restart the server?')) return;
+  try { await fetch('/api/restart'); } catch (e) {}
+  stopPolling();
+  document.body.style.opacity = '0.5';
+  // Wait for server to come back
+  let attempts = 0;
+  const retry = setInterval(async () => {
+    attempts++;
+    try {
+      const res = await fetch('/api/configurations');
+      if (res.ok) {
+        clearInterval(retry);
+        location.reload();
+      }
+    } catch (e) {}
+    if (attempts > 30) { clearInterval(retry); document.body.style.opacity = '1'; alert('Server did not come back'); }
+  }, 1000);
+}
+
+function startPolling() {
+  stopPolling();
+  pollStatus();
+  pollTimer = setInterval(pollStatus, 200);
+}
+
+function stopPolling() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+
+async function pollStatus() {
+  try {
+    const res = await fetch('/api/run/status');
+    const s = await res.json();
+    updateRunUI(s);
+  } catch (e) { /* ignore */ }
+}
+
+function updateRunUI(s) {
+  const stateEl = document.getElementById('run-state');
+  stateEl.textContent = s.state;
+  stateEl.className = 'status-value state-' + s.state;
+
+  document.getElementById('run-config-name').textContent = s.configName || '-';
+  document.getElementById('run-workflow-name').textContent = s.workflowName || '-';
+  document.getElementById('run-step').textContent = s.currentStep || '-';
+  document.getElementById('run-progress').textContent = (s.stepIndex + 1) + ' / ' + s.totalSteps;
+
+  const totalProgress = s.totalSteps > 0
+    ? ((s.stepIndex + s.stepProgress) / s.totalSteps * 100)
+    : 0;
+  document.getElementById('run-progress-bar').style.width = totalProgress + '%';
+
+  // Buttons
+  const isIdle = s.state === 'IDLE' || s.state === 'FINISHED' || s.state === 'STOPPED';
+  const isRunning = s.state === 'RUNNING';
+  const isPaused = s.state === 'PAUSED';
+  document.getElementById('btn-start').disabled = !isIdle;
+  document.getElementById('btn-pause').disabled = !isRunning;
+  document.getElementById('btn-resume').disabled = !isPaused;
+  document.getElementById('btn-stop').disabled = isIdle;
+
+  // Positions
+  const posDiv = document.getElementById('run-positions');
+  const entries = Object.entries(s.positions || {});
+  if (entries.length === 0) {
+    posDiv.innerHTML = '<p class="empty">No active run</p>';
+  } else {
+    posDiv.innerHTML = entries.map(([name, val]) =>
+      `<div class="pos-card">
+         <div class="axis-name">${name}</div>
+         <div class="axis-value">${val.toFixed(1)}</div>
+       </div>`
+    ).join('');
+  }
+}
+
+load();
+</script>
+</body>
+</html>
